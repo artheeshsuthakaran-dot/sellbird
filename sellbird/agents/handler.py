@@ -96,15 +96,21 @@ BARE_OPT_OUTS = {"stop", "unsubscribe", "remove", "remove me", "opt out",
                  "non merci", "arret", "arreter", "desabonner", "desabonnement",
                  "desabonnez-moi", "desinscrire", "desinscription", "desinscrivez-moi",
                  "retirer", "retirez-moi",
+                 # German, compared without umlauts ("Stopp", "Bitte austragen").
+                 "stopp", "abmelden", "abmeldung", "austragen", "bitte austragen",
+                 "nein danke", "nein merci", "kein bedarf", "kein interesse",
+                 "entfernen", "loschen",
                  "הסר", "הסירו", "הסירי", "תסיר", "תסירו", "להסיר", "הסרה", "להסרה"}
 # Said around a bare opt-out without changing it ("הסר בבקשה", "הסר, תודה").
 _BARE_COURTESIES = {"בבקשה", "נא", "תודה", "רבה", "por", "favor", "gracias", "saludos",
-                    "merci", "svp", "sil", "vous", "plait"}
+                    "merci", "svp", "sil", "vous", "plait",
+                    "bitte", "danke", "vielen", "dank", "gruss", "grusse", "freundliche"}
 _MOBILE_SIGNATURE_RE = re.compile(
     r"^[ \t\u200e\u200f]*(?:sent from my \w[^\n]*|get outlook for \w[^\n]*"
     r"|sent from \w+ mail[^\n]*|נשלח מ[^\n]*|קבל(?:ו)? את outlook[^\n]*"
     r"|enviado desde mi \w[^\n]*|obt[eé]n outlook para \w[^\n]*"
-    r"|envoy[eé] de mon \w[^\n]*|obtenez outlook pour \w[^\n]*)$",
+    r"|envoy[eé] de mon \w[^\n]*|obtenez outlook pour \w[^\n]*"
+    r"|von meinem \w[^\n]* gesendet|gesendet von meinem \w[^\n]*|outlook f(?:ü|u|ue)r \w[^\n]* beziehen)$",
     re.IGNORECASE | re.MULTILINE)
 
 # Hebrew opt-outs. Each needs a verb aimed at the sender and its object
@@ -366,6 +372,99 @@ def _spanish_opt_out(text: str):
     return None
 
 
+# German opt-outs (Switzerland, Germany, Austria), matched like the French
+# ones: umlaut-free, a line at a time, and only with the verb aimed at the
+# sender. "Bitte keine Mails ans Büro, rufen Sie an" asks for the phone,
+# "kein Interesse am Jahresvertrag" narrows it, "er schreibt mir nicht mehr"
+# is news. "ß" and "ss" are the same letter here (Swiss German has no ß).
+_DE_US = r"(?:mich|uns)"
+_DE_LIST = (r"(?:(?:ihrem|ihrer|ihren|eurem|eurer|dem|der|den|diesem|dieser|deinem|deiner)\s+)?"
+            r"(?:verteiler|liste|mailingliste|mailing-liste|adressliste|newsletter|datenbank|kartei"
+            r"|kontaktliste|e-?mail-?liste)\w*")
+_DE_MAIL = (r"(?:(?:weiteren|weitere|ihre|eure|diese|solche|keine|unerwunschten?)\s+)*"
+            r"(?:e-?mails?|mails?|nachrichten|werbung|werbemails?|anfragen|angebote|post"
+            r"|newsletter|zuschriften|kontaktaufnahmen?)")
+_DE_WRITE = r"(?:schreiben|mailen|anschreiben|kontaktieren|belastigen|zuschicken|zusenden|schicken|senden)"
+# The thought ends here: not ", aber", ", ausser", ", sondern", ", wenn".
+_DE_SAY_END = (r"(?=[ \t]*(?:[.!;]|$|,(?![ \t]*(?:aber|ausser|ausser|sondern|wenn|falls|doch"
+               r"|jedoch|allerdings|nur|vielleicht|eventuell)(?!\w))))")
+_DE_FOR_NOW = (r"(?:\s+(?:mehr|danke|merci|aktuell|momentan|derzeit|zurzeit|im\s+moment"
+               r"|zur\s+zeit|gerade|im\s+augenblick))*")
+GERMAN_OPT_OUT_PATTERNS = (
+    # Take me off the list / unsubscribe me.
+    r"(?:melden|tragen|nehmen|streichen|loschen|entfernen)\s+sie\s+" + _DE_US
+    + r"(?:\s+bitte)?(?:\s+(?:von|aus)\s+" + _DE_LIST + r")?\s+(?:ab|aus|raus|heraus)"
+    + _DE_SAY_END,
+    r"(?:melden|tragen|nehmen|streichen|loschen|entfernen)\s+sie\s+" + _DE_US
+    + r"(?:\s+bitte)?\s+(?:von|aus)\s+" + _DE_LIST,
+    r"(?:bitte\s+)?" + _DE_US + r"(?:\s+bitte)?\s+(?:von|aus)\s+" + _DE_LIST
+    + r"\s+(?:abmelden|austragen|entfernen|loschen|streichen|nehmen|rausnehmen)",
+    r"(?:bitte\s+)?" + _DE_US + r"(?:\s+bitte)?\s+(?:abmelden|austragen|entfernen|loschen"
+    r"|rausnehmen|herausnehmen|streichen)" + _DE_SAY_END,
+    r"(?:meine|unsere)\s+(?:e-?mail-?adresse|adresse|kontaktdaten|daten|e-?mail)\s+"
+    r"(?:bitte\s+)?(?:(?:aus|von)\s+" + _DE_LIST + r"\s+)?(?:loschen|entfernen|streichen|austragen)",
+    # Don't write to me (any more).
+    r"(?:schreiben|mailen|kontaktieren|belastigen)\s+sie\s+" + r"(?:mir|mich|uns)"
+    r"(?:\s+bitte)?\s+(?:nicht\s+mehr|nie\s+(?:mehr|wieder)|keine\s+" + _DE_MAIL + r"(?:\s+mehr)?)"
+    + _DE_SAY_END,
+    r"(?:senden|schicken)\s+sie\s+(?:mir|uns)(?:\s+bitte)?\s+(?:nichts\s+mehr|keine\s+"
+    + _DE_MAIL + r"(?:\s+mehr)?)" + _DE_SAY_END,
+    r"(?:bitte\s+)?(?:nicht\s+mehr|nie\s+(?:mehr|wieder))\s+(?:an)?(?:schreiben|mailen|kontaktieren)"
+    + _DE_SAY_END,
+    r"bitte\s+keine\s+" + _DE_MAIL + r"(?:\s+mehr)?" + _DE_SAY_END,
+    r"(?:ich|wir)\s+(?:mochte|mochten|will|wollen|wunsche|wunschen)\s+(?:keine|nicht)\s+"
+    r"(?:mehr\s+)?" + r"(?:(?:von\s+ihnen|von\s+euch)\s+)?" + r"(?:" + _DE_MAIL
+    + r"\s+(?:mehr\s+)?(?:erhalten|bekommen)|(?:mehr\s+)?(?:kontaktiert|angeschrieben|angemailt)"
+    r"\s+werden)",
+    r"(?:horen|hort)\s+sie\s+auf\s*,?\s+(?:mir|mich|uns)\s+zu\s+" + _DE_WRITE,
+    r"(?:lassen|lasst)(?:\s+sie)?\s+" + _DE_US + r"(?:\s+bitte)?\s+in\s+ruhe",
+    # Not interested / no need, as the whole thought: not "kein Interesse an
+    # einem Jahresvertrag", not "Sie haben kein Interesse?".
+    r"(?:(?:ich\s+habe|wir\s+haben|habe|haben)\s+)?(?:kein|keinen)\s+(?:interesse|bedarf)"
+    + _DE_FOR_NOW + _DE_SAY_END,
+    r"(?:(?:ich\s+bin|wir\s+sind|bin|sind)\s+)?(?:nicht|gar\s+nicht)\s+interessiert"
+    + _DE_FOR_NOW + _DE_SAY_END,
+    r"(?:das\s+|dies\s+)?interessiert\s+(?:mich|uns)\s+(?:nicht|gar\s+nicht|uberhaupt\s+nicht)"
+    + _DE_FOR_NOW + _DE_SAY_END,
+)
+GERMAN_OPT_OUT_RE = re.compile(
+    r"(?<!\w)(?:" + "|".join(GERMAN_OPT_OUT_PATTERNS) + r")(?!\w)", re.MULTILINE)
+# The word before a match that conditions it or makes it about someone else
+# ("wenn Sie kein Interesse haben", "falls nicht interessiert", "er ist nicht
+# interessiert", "Sie haben kein Interesse"), as with French and Spanish.
+_DE_NOT_FINAL_BEFORE = {"wenn", "falls", "ob", "sofern", "warum", "wieso", "weshalb", "noch",
+                        "sie", "er", "es", "ihr", "du", "partner", "chef", "frau", "mann",
+                        "kollege", "kollegin", "ist", "seid", "bist", "nicht"}
+_DE_LAST_WORD_RE = re.compile(r"(\S+)[ \t]*\Z")
+_DE_NOT_FINAL_AFTER_RE = re.compile(
+    r"(?<!\w)(?:bis|vor|nach|ab|erst|lieber|besser|sondern|stattdessen|whatsapp|sms"
+    r"|telefon\w*|anrufen|rufen|ruf|per\s+post|montag|dienstag|mittwoch|donnerstag|freitag"
+    r"|samstag|sonntag|woche|monat|jahr|januar|februar|marz|april|mai|juni|juli|august"
+    r"|september|oktober|november|dezember|fruhling|sommer|herbst|winter|ferien|urlaub)(?!\w)")
+# "Nein danke" / "Nein, merci" (Swiss): as with "no thanks". Not "ja oder
+# nein, danke", "warum nein", or "nein, danke für ..." / "nein, danke Ihnen".
+GERMAN_NO_THANKS_RE = re.compile(
+    r"(?<!\boder )(?<!warum )(?<!wieso )(?<!ja )(?<!sagen )(?<!einfach )"
+    r"\bnein,?[ \t]+(?:vielen[ \t]+)?(?:danke|merci)\b(?![ \t]*(?:fur|fuer|ihnen|dir|euch|vielmals)\b)")
+
+
+def _german_opt_out(text: str):
+    """The first German opt-out phrase in _accent_free_lines text that means it."""
+    text = text.replace("ß", "ss")
+    for m in GERMAN_OPT_OUT_RE.finditer(text):
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        last = _DE_LAST_WORD_RE.search(text[max(line_start, m.start() - 40):m.start()])
+        before = last.group(1).strip("\"«»„“(-,") if last else ""
+        if before in _DE_NOT_FINAL_BEFORE:
+            continue
+        sentence_end = re.search(r"[.!?;\n]", text[m.end():])
+        after = text[m.end():m.end() + sentence_end.start()] if sentence_end else text[m.end():]
+        if _DE_NOT_FINAL_AFTER_RE.search(after):
+            continue
+        return m
+    return None
+
+
 # Direction marks a mail client puts around Hebrew, and Hebrew vowel points:
 # they change no word, so they mustn't hide one.
 _INVISIBLE_RE = re.compile(
@@ -455,10 +554,15 @@ def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
     if m:
         return {"rule": "phrase", "matched": m.group(0),
                 "why": f'Their reply contains "{m.group(0)}".'}
+    m = _german_opt_out(_accent_free_lines(their_text))
+    if m:
+        return {"rule": "phrase", "matched": m.group(0),
+                "why": f'Their reply contains "{m.group(0)}".'}
     for line in their_text.split("\n"):
         line = _flat(line)
         m = (SPANISH_NO_THANKS_RE.search(_no_accents(line))
-             or FRENCH_NO_THANKS_RE.search(_no_accents(line)))
+             or FRENCH_NO_THANKS_RE.search(_no_accents(line))
+             or GERMAN_NO_THANKS_RE.search(_no_accents(line)))
         if m:
             return {"rule": "no_thanks", "matched": m.group(0),
                     "why": f'Their reply says "{m.group(0)}" (no thanks).'}
@@ -471,7 +575,7 @@ def _opt_out_reason(their_text: str, own_words: str) -> dict | None:
             return {"rule": "no_thanks", "matched": m.group(0),
                     "why": f'Their reply says "{m.group(0)}" (no thanks).'}
     bare = _no_accents(_flat(_MOBILE_SIGNATURE_RE.sub("", own_words or "")))
-    bare = re.sub(r"[^\w\s-]", "", bare).strip()
+    bare = re.sub(r"[^\w\s-]", "", bare.replace("ß", "ss")).strip()
     if (bare in BARE_OPT_OUTS
             or " ".join(w for w in bare.split() if w not in _BARE_COURTESIES) in BARE_OPT_OUTS):
         return {"rule": "only_words", "matched": bare,
@@ -565,12 +669,24 @@ HEBREW_ESCALATION_RE = re.compile(
     r"(?<!\w)[ובכלמשה]{0,2}(?:" + "|".join(HEBREW_ESCALATION_PATTERNS) + r")(?!\w)")
 
 
+# German ones, matched umlaut-free on whole words. A lawyer or the law has to
+# be aimed at the sender: "Anwalt" alone is a law firm's own signature.
+GERMAN_ESCALATION_RE = re.compile(
+    r"(?<!\w)(?:(?:mein|meine|meinen|meinem|unser|unsere|unseren|unserem)\s+(?:rechts)?anwalt\w*"
+    r"|anwaltlich\w*|rechtlichen?\s+schritte\w*|rechtsweg|abmahnung\w*|strafanzeige\w*"
+    r"|anzeige\s+(?:erstatten|gegen)|zeige\s+(?:sie|euch|dich)\s+an|uwg|unlauter\w*"
+    r"|datenschutzgesetz\w*|dsgvo|revdsg|ndsg|edob|datenschutzbeauftragte\w*"
+    r"|belastigung\w*|belastigen\s+(?:sie|mich|uns)|als\s+spam|(?:das|dies)\s+ist\s+spam"
+    r"|spam\s+(?:melden|gemeldet)|schwarze\s+liste)(?!\w)")
+
+
 def _escalates(flat: str) -> bool:
     """Whether their words (flattened, our text removed) need a human."""
     # "עורך-דין" and "בית־המשפט" are the same words as with a space.
     spaced = re.sub(r"(?<=[\u05d0-\u05ea])[-\u05be](?=[\u05d0-\u05ea])", " ", flat)
     return (any(p in flat for p in ESCALATION_PATTERNS)
-            or HEBREW_ESCALATION_RE.search(spaced) is not None)
+            or HEBREW_ESCALATION_RE.search(spaced) is not None
+            or GERMAN_ESCALATION_RE.search(_no_accents(flat).replace("ß", "ss")) is not None)
 
 
 # The conversation a reply is written from. Cold-email threads are short, so

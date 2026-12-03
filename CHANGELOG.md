@@ -7,7 +7,28 @@ minor versions can still change behaviour.
 
 ## [Unreleased]
 
+### Added
+
+- **German replies and opt-out lines.** A German "Nein danke", "Kein
+  Interesse", "Bitte austragen", "Schreiben Sie mir nicht mehr" or a bare
+  "Stopp" is honoured as an opt-out, read like the French and Spanish ones
+  (the verb aimed at the sender, the thought ending there, so "kein Interesse
+  am Jahresvertrag, aber..." and "Bitte keine Mails, rufen Sie an" stay
+  conversations). `compliance.opt_out_line` accepts German wording, German
+  threats (a lawyer, the UWG, "das ist Spam") go to a person, "Ich habe einen
+  Termin gebucht" records the booking, and replies are written in the
+  language and form of address (Sie or du) the prospect used.
+- **German trades for OpenStreetMap discovery.** "Maler", "Elektriker",
+  "Sanitär", "Coiffeur", "Autogarage" and other German terms map to the OSM
+  tags that carry those businesses.
+
 ### Fixed
+
+- **Reading an SMTP inbox no longer marks its mail read.** The IMAP reader
+  fetched unread mail and so flagged it read in the owner's own mail client,
+  and a reply the owner opened first was never handled. It now reads the last
+  week without changing any flag; the handler already handles each message
+  once.
 
 - **An SMTP inbox that can't log in to IMAP holds sending instead of reading
   as empty.** A refused IMAP login (a Gmail account that wants an app

@@ -1198,6 +1198,18 @@ async def test_osm_maps_the_trades_it_does_know():
     assert provider._tags("B2B SaaS") == []
 
 
+def test_osm_maps_german_trades():
+    provider = D.OpenStreetMap()
+    assert provider._tags("Maler") == ["craft=painter"]
+    assert provider._tags("Malergeschäft") == ["craft=painter"]
+    assert provider._tags("Elektriker") == ["craft=electrician"]
+    assert provider._tags("Sanitär Installateur") == ["craft=plumber"]
+    assert provider._tags("Gärtner") == ["craft=gardener"]
+    assert provider._tags("Coiffeur") == ["shop=hairdresser"]
+    assert provider._tags("Autogarage") == ["shop=car_repair"]
+    assert provider._tags("Bäckerei") == ["shop=bakery"]
+
+
 @pytest.mark.asyncio
 async def test_an_unmappable_term_is_reported_not_silently_skipped(
         state, config, register, monkeypatch):

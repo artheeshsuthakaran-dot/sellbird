@@ -646,10 +646,11 @@ async def test_quoting_our_hebrew_footer_is_not_an_opt_out(state):
 def test_every_reply_an_opt_out_line_can_ask_for_is_caught():
     from sellbird.agents.handler import _opt_out_reason
     from sellbird.config import (
-        FRENCH_OPT_OUT_WORDS, HEBREW_OPT_OUT_WORDS, OPT_OUT_WORDS, SPANISH_OPT_OUT_WORDS,
+        FRENCH_OPT_OUT_WORDS, GERMAN_OPT_OUT_WORDS, HEBREW_OPT_OUT_WORDS, OPT_OUT_WORDS,
+        SPANISH_OPT_OUT_WORDS,
     )
     for word in (OPT_OUT_WORDS + HEBREW_OPT_OUT_WORDS + SPANISH_OPT_OUT_WORDS
-                 + FRENCH_OPT_OUT_WORDS):
+                 + FRENCH_OPT_OUT_WORDS + GERMAN_OPT_OUT_WORDS):
         assert _opt_out_reason(word, word), word
 
 
@@ -1073,3 +1074,110 @@ def test_an_italian_sign_off_is_not_an_opt_out_line(line):
     from pydantic import ValidationError
     with pytest.raises(ValidationError):
         ComplianceConfig(opt_out_line=line)
+
+
+# ── German opt-outs (Switzerland, Germany, Austria) ──
+
+@pytest.mark.parametrize("reply", [
+    "Nein danke.", "nein danke", "Nein, danke", "Nein merci", "Grüezi, nein danke. Schönen Tag",
+    "STOPP", "Stopp bitte", "Abmelden", "Bitte austragen.", "Austragen, danke",
+    "Kein Interesse.", "kein interesse", "Kein Interesse, danke.", "Merci, kein Interesse.",
+    "Wir haben kein Interesse.", "Ich habe kein Interesse mehr.", "Kein Bedarf.",
+    "Wir haben keinen Bedarf, merci.", "Nicht interessiert.", "Wir sind nicht interessiert.",
+    "Das interessiert uns nicht.", "Interessiert mich nicht, danke.",
+    "Bitte nehmen Sie mich aus Ihrem Verteiler.", "Bitte tragen Sie mich aus.",
+    "Löschen Sie mich bitte von Ihrer Liste.", "Bitte mich aus dem Verteiler entfernen.",
+    "Bitte mich abmelden.", "Meine E-Mail-Adresse bitte löschen.",
+    "Schreiben Sie mir nicht mehr.", "Kontaktieren Sie mich bitte nicht mehr.",
+    "Schreiben Sie mir bitte keine E-Mails mehr.", "Senden Sie mir nichts mehr.",
+    "Bitte nicht mehr anschreiben.", "Bitte keine weiteren E-Mails.", "Bitte keine Werbung mehr.",
+    "Ich möchte keine E-Mails mehr erhalten.", "Wir möchten nicht mehr kontaktiert werden.",
+    "Hören Sie auf, mir zu schreiben.", "Lassen Sie mich in Ruhe.",
+    "Kein Interesse\n\nHans Muster\nTel. 000 000 00 00", "Kein Interesse\nVon meinem iPhone gesendet",
+])
+def test_german_opt_outs(reply):
+    assert _opt_out_reason(reply, reply) is not None
+
+
+@pytest.mark.parametrize("reply", [
+    "Ja oder nein, danke für die Info", "Nein, danke Ihnen für die Nachricht. Was kostet es?",
+    "Warum nein, danke", "Nein danke für das Angebot, aber wir hätten eine Frage",
+    "Kein Interesse an einem Jahresvertrag, aber monatlich schon.",
+    "Kein Interesse, aber mein Partner vielleicht.", "Sie haben kein Interesse? Kein Problem.",
+    "Wenn wir kein Interesse haben, kann ich kündigen?", "Mein Partner ist nicht interessiert, ich schon.",
+    "Das interessiert mich, was kostet es?", "Er schreibt mir nicht mehr.",
+    "Schreiben Sie mir nicht vor Januar.", "Bitte keine E-Mails, rufen Sie mich an.",
+    "Bitte keine Mails ans Büro, lieber per WhatsApp.",
+    "Bitte nehmen Sie mich nicht aus dem Verteiler.", "Wir müssen das Auto abmelden.",
+    "Senden Sie mir das Angebot.", "Ja, gerne. Wann haben Sie Zeit?",
+])
+def test_german_that_is_not_an_opt_out(reply):
+    assert _opt_out_reason(reply, reply) is None
+
+
+def test_a_long_german_reply_is_quick():
+    import time
+    text = "bitte nicht mehr mich aus ihrem verteiler " * 20000
+    started = time.monotonic()
+    _opt_out_reason(text, text)
+    assert time.monotonic() - started < 2
+
+
+@pytest.mark.asyncio
+async def test_a_german_opt_out_reaches_the_handler(state):
+    status, _ = await _reply(state, "Nein danke.")
+    assert status == "opted_out"
+
+
+def test_german_mobile_signature_doesnt_hide_a_bare_opt_out():
+    reply = "Stopp\n\nVon meinem iPhone gesendet"
+    assert _opt_out_reason(reply, reply)["rule"] == "only_words"
+
+
+def test_our_own_german_footer_quoted_back_is_not_an_opt_out():
+    line = "Kein Interesse? Eine kurze Antwort genügt, dann schreibe ich Ihnen nicht mehr."
+    ours = OurText([line])
+    their = ours.remove(f"Das interessiert mich, was kostet es?\n> {line}")
+    assert _opt_out_reason(their, "Das interessiert mich, was kostet es?") is None
+
+
+def test_german_opt_out_lines_are_accepted():
+    import pydantic
+    for line in ("Kein Interesse? Eine kurze Antwort genügt, dann schreibe ich Ihnen nicht mehr.",
+                 "Kein Interesse? Kurze Antwort genuegt, dann schreibe ich dir nicht mehr.",
+                 "Antworten Sie einfach mit STOPP, dann melde ich mich nicht mehr.",
+                 "Passt nicht? Ein kurzes «Nein danke» genügt.",
+                 "Falls das nichts für Sie ist, antworten Sie kurz und ich nehme Sie von meiner Liste."):
+        assert ComplianceConfig(opt_out_line=line).opt_out_line == line
+    for bad in ("Freundliche Grüsse", "Zum Abmelden hier klicken."):
+        with pytest.raises(pydantic.ValidationError):
+            ComplianceConfig(opt_out_line=bad)
+
+
+@pytest.mark.parametrize("text", [
+    "Ich werde meinen Anwalt einschalten.", "Das ist Spam.", "Ich melde das als Spam.",
+    "Das verstösst gegen das UWG.", "Wir prüfen rechtliche Schritte.",
+    "Ich erstatte Anzeige gegen Sie.", "Ich informiere den EDÖB.",
+])
+def test_german_threats_go_to_a_person(text):
+    from sellbird.agents.handler import _escalates, _flat
+    assert _escalates(_flat(text))
+
+
+@pytest.mark.parametrize("text", [
+    "Wir sind eine Anwaltskanzlei in Zürich und suchen eine neue Website.",
+    "Klingt gut, was kostet das?",
+])
+def test_german_business_words_are_not_threats(text):
+    from sellbird.agents.handler import _escalates, _flat
+    assert not _escalates(_flat(text))
+
+
+def test_a_german_booking_is_recognised():
+    from sellbird.booking import said_they_booked
+    for text in ("Ich habe gerade einen Termin gebucht.", "Habe mir Donnerstag 10 Uhr reserviert.",
+                 "Der Termin ist gebucht, bis dann."):
+        assert said_they_booked(text), text
+    for text in ("Ich habe noch keinen Termin gebucht.", "Habe ich richtig gebucht?",
+                 "Ich konnte nichts reservieren."):
+        assert not said_they_booked(text), text

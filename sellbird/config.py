@@ -479,6 +479,7 @@ OPT_OUT_WORDS = ("no thanks", "no thank you", "unsubscribe", "stop", "remove me"
                  "opt out")
 HEBREW_OPT_OUT_WORDS = ("הסר", "הסירו", "הסרה", "לא תודה", "הסירו אותי", "תורידו אותי")
 SPANISH_OPT_OUT_WORDS = ("no gracias", "baja", "darme de baja")
+GERMAN_OPT_OUT_WORDS = ("nein danke", "stopp", "abmelden", "austragen", "kein interesse")
 FRENCH_OPT_OUT_WORDS = ("non merci", "non, merci", "arrêt", "désabonner", "désabonnement",
                         "désabonnez-moi", "retirez-moi")
 # Wording that tells people the emails can stop, in any phrasing. An
@@ -522,6 +523,18 @@ _SAYS_IT_STOPS_FR_RE = re.compile(
     r"|\blaiss\w*\s+tranquilles?"
     r"|\bplus\s+(?:jamais\s+)?(?:de\s+)?(?:courriels?|messages?|nouvelles)\s+de\s+(?:ma|notre)\s+part)",
     re.IGNORECASE)
+# German, matched umlaut-free (see _fold_accents): "Kein Interesse? Eine kurze
+# Antwort genügt, dann schreibe ich Ihnen nicht mehr", "Antworten Sie mit STOPP".
+_SAYS_IT_STOPS_DE_RE = re.compile(
+    r"(?:abmeld|austrag|\bstopp?\b|\bnein,?\s+(?:danke|merci)\b|\bkein(?:en)?\s+(?:interesse|bedarf)"
+    r"|\bnicht\s+interessiert|\bin\s+ruhe\s+lassen"
+    r"|\b(?:schreibe|melde|kontaktiere|maile|sende|schicke)\w*\s+(?:ich\s+|wir\s+)?(?:ihnen|dir|euch)"
+    r"\s+(?:\w+\s+){0,2}?(?:nicht\s+mehr|nie\s+(?:mehr|wieder)|nichts\s+mehr|keine\s+\w+\s+mehr)"
+    r"|\bkeine\s+(?:weiteren\s+)?(?:e-?mails?|mails|nachrichten)\s+mehr"
+    r"|\b(?:von|aus)\s+(?:meiner|unserer|der)\s+(?:liste|verteiler)\w*)",
+    re.IGNORECASE)
+# "Click" in German: "klicken Sie hier, um sich abzumelden".
+_GERMAN_CLICK_RE = re.compile(r"\bklick\w*", re.IGNORECASE)
 # "Click" in French: "cliquez ici pour vous désabonner".
 _FRENCH_CLICK_RE = re.compile(r"\bcliqu(?:ez|er|e)\b", re.IGNORECASE)
 
@@ -597,14 +610,16 @@ class ComplianceConfig(BaseModel):
             return v
         folded = _fold_accents(v)
         if (any(bit in lowered for bit in ("http", "www.", "click", "@"))
-                or _HEBREW_CLICK_RE.search(v) or _FRENCH_CLICK_RE.search(folded)):
+                or _HEBREW_CLICK_RE.search(v) or _FRENCH_CLICK_RE.search(folded)
+                or _GERMAN_CLICK_RE.search(folded)):
             raise ValueError(
                 "opt_out_line can't contain a link or an email address: cold email "
                 "allows one link, and opting out must be as simple as replying."
             )
         if not (_SAYS_IT_STOPS_RE.search(v) or _SAYS_IT_STOPS_HE_RE.search(v)
                 or _SAYS_IT_STOPS_ES_RE.search(v) or _SAYS_IT_STOPS_IT_RE.search(v)
-                or _SAYS_IT_STOPS_FR_RE.search(folded)):
+                or _SAYS_IT_STOPS_FR_RE.search(folded)
+                or _SAYS_IT_STOPS_DE_RE.search(folded.replace("ß", "ss"))):
             raise ValueError(
                 "opt_out_line doesn't tell people they can stop these emails. Say so in "
                 "any words (\"Not interested? Just let me know and I won't email you "
