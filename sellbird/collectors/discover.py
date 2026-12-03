@@ -21,6 +21,7 @@ already learned.
 """
 
 import asyncio
+import os
 import time
 import base64
 import logging
@@ -283,6 +284,16 @@ def is_junk(domain: str, name: str = "") -> bool:
 
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 GEOCODE_UA = "Sellbird/0.1 (open-source sales agent; github.com/ethanplusai/sellbird)"
+
+
+def overpass_user_agent() -> str:
+    """The User-Agent sent to Overpass: Sellbird's, plus the operator's own
+    contact from OVERPASS_CONTACT when set, so a throttled or blocked run can
+    be traced to one installation instead of every Sellbird user."""
+    contact = os.getenv("OVERPASS_CONTACT", "").strip()
+    if contact:
+        return f"Sellbird/0.1 (+{contact}; github.com/ethanplusai/sellbird)"
+    return GEOCODE_UA
 
 
 async def geocode_city(state, city: str, radius_km: int = 40,
@@ -1199,14 +1210,18 @@ class OpenStreetMap(DiscoveryProvider):
         # out readily under load. Walk the mirrors, then RAISE: returning []
         # would make a throttled run look exactly like a market with no
         # businesses in it.
-        headers = {"User-Agent": "Sellbird/0.1 (open-source sales agent; "
-                                 "github.com/ethanplusai/sellbird)"}
+        # overpass-api.de answers 406 to requests it can't attribute: send the
+        # query as the documented `data` form field, ask for JSON, and name
+        # the operator when they set OVERPASS_CONTACT (their site or email),
+        # as the Overpass usage rules ask of every client.
+        headers = {"User-Agent": overpass_user_agent(),
+                   "Accept": "application/json"}
         r = None
         for i, endpoint in enumerate(self.ENDPOINTS):
             if i:
                 await asyncio.sleep(self.BACKOFF)
             try:
-                r = await client.post(endpoint, content=body.encode(),
+                r = await client.post(endpoint, data={"data": body},
                                       headers=headers,
                                       timeout=self.HTTP_TIMEOUT)
             except httpx.HTTPError as e:

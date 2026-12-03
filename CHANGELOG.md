@@ -24,6 +24,11 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **OpenStreetMap searches refused with 406.** overpass-api.de now turns
+  away queries it can't attribute. The query goes as the documented `data`
+  form field with `Accept: application/json`, and `OVERPASS_CONTACT` in
+  `.env` (your site or email) names you in the User-Agent.
+
 - **Reading an SMTP inbox no longer marks its mail read.** The IMAP reader
   fetched unread mail and so flagged it read in the owner's own mail client,
   and a reply the owner opened first was never handled. It now reads the last
