@@ -9,8 +9,11 @@ a Google Workspace account with an app password, or self-hosted mail.
     SMTP_USERNAME=        IMAP_USERNAME=   (defaults to SMTP_USERNAME)
     SMTP_PASSWORD=        IMAP_PASSWORD=   (defaults to SMTP_PASSWORD)
 
-Sends as the configured persona (name + email). IMAP polling fetches
-UNSEEN inbox messages and marks them seen after retrieval.
+Sends as the configured persona (name + email). IMAP polling reads the
+last week of the inbox without marking anything read (BODY.PEEK), so a
+mailbox the owner also reads keeps its unread mail unread, and a reply the
+owner opened first is still handled. The handler's dedup (every message is
+handled once) is what stops a message being read twice.
 """
 
 import asyncio
@@ -19,6 +22,7 @@ import email.policy
 import imaplib
 import logging
 from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid, parseaddr
 
@@ -49,6 +53,18 @@ _DEFINITE_SMTP_ERRORS = (
     aiosmtplib.SMTPSenderRefused, aiosmtplib.SMTPDataError,
 )
 
+
+
+# How far back each read looks. IMAP's SINCE is by day; a week covers a
+# Sellbird that was off over a weekend.
+IMAP_LOOKBACK_DAYS = 7
+_IMAP_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def imap_date(day) -> str:
+    """``day`` as IMAP writes a date ("03-Dec-2026"). Not strftime("%b"),
+    which follows the machine's locale ("Dez" on a German Windows)."""
+    return f"{day.day:02d}-{_IMAP_MONTHS[day.month - 1]}-{day.year}"
 
 class ImapReadError(Exception):
     """The inbox couldn't be read. Raised (not swallowed into "no replies")
@@ -165,7 +181,7 @@ class SmtpImapProvider(MailProvider):
     async def get_replies(self, limit: int = 50) -> list[InboundMessage]:
         loop = asyncio.get_event_loop()
         try:
-            return await loop.run_in_executor(None, self._fetch_unseen, limit)
+            return await loop.run_in_executor(None, self._fetch_recent, limit)
         except ImapReadError:
             raise
         except Exception as e:
@@ -173,18 +189,21 @@ class SmtpImapProvider(MailProvider):
             logger.error(f"IMAP fetch failed: {problem}")
             raise ImapReadError(problem) from e
 
-    def _fetch_unseen(self, limit: int) -> list[InboundMessage]:
+    def _fetch_recent(self, limit: int) -> list[InboundMessage]:
         out: list[InboundMessage] = []
         conn = imaplib.IMAP4_SSL(self.imap_host, self.imap_port)
         try:
             conn.login(self.imap_user, self.imap_pass)
             conn.select("INBOX")
-            status, data = conn.search(None, "UNSEEN")
+            since = imap_date(datetime.now(timezone.utc) - timedelta(days=IMAP_LOOKBACK_DAYS))
+            status, data = conn.search(None, "SINCE", since)
             if status != "OK":
                 raise ImapReadError(f"IMAP search for new mail failed ({status}).")
             ids = data[0].split()[-limit:]
             for msg_id in ids:
-                status, parts = conn.fetch(msg_id, "(RFC822)")
+                # PEEK: reading a message must not mark it read in the
+                # owner's own mail client.
+                status, parts = conn.fetch(msg_id, "(BODY.PEEK[])")
                 if status != "OK" or not parts or not isinstance(parts[0], tuple):
                     continue
                 parsed = self._parse_rfc822(parts[0][1])

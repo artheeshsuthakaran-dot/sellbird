@@ -34,6 +34,14 @@ _BOOKED_RE = re.compile(
     re.IGNORECASE)
 _NOT_BOOKED_RE = re.compile(r"\b(?:haven't|have not|didn't|did not|couldn't|could not|can't|cannot|not yet)\b",
                             re.IGNORECASE)
+# The same in German: "Ich habe gerade einen Termin gebucht", "Termin ist
+# eingetragen", "Habe mir Donnerstag 10 Uhr reserviert".
+_BOOKED_DE_RE = re.compile(
+    r"\b(?:ich|wir)?\s*(?:habe|haben|hab)\s+(?:\w+\s+){0,4}?(?:gebucht|reserviert|eingetragen)\b"
+    r"|\btermin\s+(?:ist|wurde)\s+(?:\w+\s+){0,2}?(?:gebucht|reserviert|eingetragen)\b",
+    re.IGNORECASE)
+_NOT_BOOKED_DE_RE = re.compile(
+    r"\b(?:nicht|noch\s+nicht|nichts|kein|keinen|konnte|kann)\b|\?", re.IGNORECASE)
 
 
 def said_they_booked(reply_text: str) -> bool:
@@ -43,7 +51,9 @@ def said_they_booked(reply_text: str) -> bool:
     a person. It only reads what they wrote, so it errs towards False: a
     missed booking is marked by hand, a wrong one would stop a real sequence."""
     text = str(reply_text or "")
-    return bool(_BOOKED_RE.search(text)) and not _NOT_BOOKED_RE.search(text)
+    if _BOOKED_RE.search(text) and not _NOT_BOOKED_RE.search(text):
+        return True
+    return bool(_BOOKED_DE_RE.search(text)) and not _NOT_BOOKED_DE_RE.search(text)
 
 
 DEFAULT_START = time(9, 0)
