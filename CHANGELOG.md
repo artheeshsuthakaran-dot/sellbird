@@ -24,6 +24,14 @@ minor versions can still change behaviour.
 
 ### Fixed
 
+- **A ZeroBounce key alone left small-host addresses unchecked.** ZeroBounce
+  was tried only for Google, Microsoft and gateway domains, so on a home
+  connection (SMTP blocked) every address at a smaller host stayed a guess
+  that is never sent. It now runs for those too, after Reoon and SMTP. A
+  role inbox such as info@, which ZeroBounce files as do_not_mail /
+  role_based although it exists, grades as deliverable; on a catch-all
+  domain it stays risky.
+
 - **OpenStreetMap searches refused with 406.** overpass-api.de now turns
   away queries it can't attribute. The query goes as the documented `data`
   form field with `Accept: application/json`, and `OVERPASS_CONTACT` in

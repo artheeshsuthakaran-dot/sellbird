@@ -579,7 +579,17 @@ async def verify_zerobounce(email: str, api_key: str) -> Optional[dict]:
         return None
     status = str(data.get("status") or "").lower()
     sub = str(data.get("sub_status") or "").lower()
-    return {"status": status, "catch_all": sub == "catch-all" or status == "catch-all"}
+    # ZeroBounce files a role inbox (info@, office@) under do_not_mail /
+    # role_based although the mailbox exists. For a small business that
+    # inbox is the owner's, so it grades like Reoon's deliverable role
+    # account; on a catch-all domain it stays a catch-all. Every other
+    # do_not_mail reason (disposable, toxic, trap, suppression) stays
+    # inconclusive and is never sent to.
+    if status == "do_not_mail" and sub == "role_based":
+        status = "valid"
+    catch_all = (status == "catch-all" or sub in (
+        "catch-all", "role_based_catch_all", "role_based_accept_all", "accept_all"))
+    return {"status": status, "catch_all": catch_all}
 
 
 async def verify_hunter(email: str, api_key: str) -> Optional[dict]:
@@ -716,6 +726,19 @@ async def _verify_candidate(email: str, mx_type: str, env) -> tuple[Optional[str
         return "verified", catch_all_seen
     if smtp is False:
         return "invalid", catch_all_seen
+
+    # SMTP can't answer from a home connection (port 25 is blocked), so a
+    # ZeroBounce key is the one verifier left for small hosts too: without
+    # this, an operator with only ZeroBounce had every small-host address
+    # stay a guess that is never sent.
+    if zerobounce_key:
+        verdict = await verify_zerobounce(email, zerobounce_key)
+        if verdict:
+            if verdict.get("catch_all"):
+                catch_all_seen = True
+            status = _status_from_verdict(verdict)
+            if status is not None:
+                return status, catch_all_seen
 
     if hunter_key:
         verdict = await verify_hunter(email, hunter_key)
