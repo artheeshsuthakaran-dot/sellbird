@@ -13,6 +13,7 @@ from contextlib import closing
 import tempfile
 
 import httpx
+from urllib.parse import unquote_plus
 import pytest
 import pytest_asyncio
 
@@ -1037,7 +1038,7 @@ async def test_overpass_asks_for_a_budget_a_queued_mirror_can_meet(monkeypatch):
 
     def handler(request):
         seen["read"] = (request.extensions.get("timeout") or {}).get("read")
-        seen["body"] = request.content.decode()
+        seen["body"] = unquote_plus(request.content.decode())
         return httpx.Response(200, json={"elements": []})
 
     provider = D.OpenStreetMap()
@@ -1755,3 +1756,31 @@ async def test_osm_maps_spanish_business_terms():
     assert provider._tags("comercio al mayor") == ["shop=wholesale"]
     assert provider._tags("mayorista") == ["shop=wholesale"]
     assert provider._tags("mayor's office") == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("contact", ["", "https://example.com"])
+async def test_overpass_query_goes_as_the_data_form_field(contact, monkeypatch):
+    """overpass-api.de answers 406 to a raw body it can't attribute. The query
+    goes as the documented `data` form field, JSON is asked for, and the
+    operator's OVERPASS_CONTACT, when set, names them in the User-Agent."""
+    from urllib.parse import parse_qs
+    monkeypatch.setenv("OVERPASS_CONTACT", contact)
+    seen = {}
+
+    def handler(request):
+        seen["form"] = parse_qs(request.content.decode())
+        seen["type"] = request.headers.get("content-type", "")
+        seen["accept"] = request.headers.get("accept", "")
+        seen["ua"] = request.headers.get("user-agent", "")
+        return httpx.Response(200, json={"elements": []})
+
+    provider = D.OpenStreetMap()
+    async with _client(handler) as client:
+        await provider.fetch(client, {}, D.DiscoveryQuery(
+            term="roofer", coordinate="39.7,-104.9,40"))
+    assert seen["type"].startswith("application/x-www-form-urlencoded")
+    assert seen["form"]["data"][0].startswith("[out:json]")
+    assert seen["accept"] == "application/json"
+    assert seen["ua"].startswith("Sellbird/")
+    assert ("+https://example.com" in seen["ua"]) == bool(contact)

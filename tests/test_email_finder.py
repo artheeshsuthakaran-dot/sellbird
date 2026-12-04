@@ -254,3 +254,52 @@ async def test_derive_pattern_spends_and_respects_hunter_budget(state, monkeypat
     _, source, _ = await derive_pattern("second-co.com", state=state)
     assert source == "default"
     assert calls == ["first-co.com"]
+
+
+@pytest.mark.asyncio
+async def test_zerobounce_alone_verifies_a_small_host_address(monkeypatch):
+    """A self-hosted or small-provider domain, a home connection where SMTP
+    can't answer, and only a ZeroBounce key: the address used to stay a
+    guess that is never sent, because ZeroBounce was tried only for the
+    big providers."""
+    async def small_mx(domain):
+        return "mx01.mail.example.net"
+    monkeypatch.setattr(ef, "get_mx_host", small_mx)
+    monkeypatch.setattr(ef, "_hunter_api_key", lambda: "")
+
+    async def no_smtp(email):
+        return None
+    monkeypatch.setattr(ef, "verify_email_smtp", no_smtp)
+    asked = []
+
+    async def fake_zb(email, key):
+        asked.append(email)
+        return {"status": "valid", "catch_all": False}
+    monkeypatch.setattr(ef, "verify_zerobounce", fake_zb)
+
+    status = await ef.verify_published_address("info@example.com", env=Env(zerobounce="k"))
+    assert status == "verified"
+    assert asked == ["info@example.com"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("zb_status,zb_sub,expected", [
+    ("do_not_mail", "role_based", "verified"),
+    ("do_not_mail", "role_based_catch_all", "risky"),
+    ("valid", "role_based_accept_all", "risky"),
+    ("do_not_mail", "toxic", None),
+    ("do_not_mail", "disposable", None),
+])
+async def test_zerobounce_role_inbox_grades(zb_status, zb_sub, expected, monkeypatch):
+    """info@ comes back do_not_mail / role_based although the mailbox
+    exists; it grades as deliverable, a catch-all stays risky, and every
+    other do_not_mail reason stays inconclusive."""
+    import httpx
+
+    def handler(request):
+        return httpx.Response(200, json={"status": zb_status, "sub_status": zb_sub})
+    real = httpx.AsyncClient
+    monkeypatch.setattr(ef.httpx, "AsyncClient",
+                        lambda **kw: real(transport=httpx.MockTransport(handler)))
+    verdict = await ef.verify_zerobounce("info@example.com", "k")
+    assert _status_from_verdict(verdict) == expected
